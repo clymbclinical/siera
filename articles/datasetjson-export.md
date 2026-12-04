@@ -56,6 +56,11 @@ readARS(
   spec_output   = "Out_01",
   output_format = "datasetjson"
 )
+#> Warning: Pre-defined grouping "AnlsGrouping_03_Agegr1N" is tabulated by its observed
+#> data values.
+#> ✖ Some group conditions are not on the grouping variable AGEGR1N.
+#> ℹ Declared groups are zero-filled only when every group is an EQ or IN
+#>   condition on the grouping variable.
 
 list.files(output_path)
 #> [1] "ARD_Out_01.R"
@@ -136,18 +141,18 @@ ard_json <- datasetjson::read_dataset_json(
 )
 
 dim(ard_json)
-#> [1] 252  19
+#> [1] 324  19
 dim(ARD)
-#> [1] 252  19
+#> [1] 324  19
 
 head(ard_json[, c("AnalysisId", "operationid", "group1_level", "res", "disp")])
-#>   AnalysisId operationid group1_level         res    disp
-#> 1      An_01 Mth_01_01_n            1  84.0000000  (N=84)
-#> 2      An_01 Mth_01_01_n            2  84.0000000  (N=84)
-#> 3      An_01 Mth_01_01_n            3  86.0000000  (N=86)
-#> 4      An_02 Mth_01_01_n         <NA> 254.0000000 (N=254)
-#> 5      An_03 Mth_02_01_n            1  50.0000000      50
-#> 6      An_03 Mth_02_02_%            1   0.5952381  (59.5)
+#>   AnalysisId operationid group1_level res    disp
+#> 1      An_01 Mth_01_01_n            1  84  (N=84)
+#> 2      An_01 Mth_01_01_n            2  84  (N=84)
+#> 3      An_01 Mth_01_01_n            3  86  (N=86)
+#> 4      An_02 Mth_01_01_n         <NA> 254 (N=254)
+#> 5      An_03 Mth_02_01_n            1   0       0
+#> 6      An_03 Mth_02_02_%            1   0   (0.0)
 ```
 
 The column metadata travels with the data. Read the file with `jsonlite`
@@ -221,6 +226,11 @@ readARS(
     AnalysisId   = "Analysis ID"
   )
 )
+#> Warning: Pre-defined grouping "AnlsGrouping_03_Agegr1N" is tabulated by its observed
+#> data values.
+#> ✖ Some group conditions are not on the grouping variable AGEGR1N.
+#> ℹ Declared groups are zero-filled only when every group is an EQ or IN
+#>   condition on the grouping variable.
 ```
 
 ``` r

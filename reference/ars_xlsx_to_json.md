@@ -59,6 +59,6 @@ json <- suppressWarnings(
   ars_xlsx_to_json(ARS_example("exampleARS_6.xlsx"),
                    json_path = tempfile(fileext = ".json"))
 )
-#> Wrote ARS JSON: /tmp/RtmpMsiwgS/file1a564f59ced5.json
+#> Wrote ARS JSON: /tmp/Rtmp2qJBZl/file1d9325e1a0a3.json
 readARS(json, output_path = tempdir(), adam_path = tempdir())
 ```

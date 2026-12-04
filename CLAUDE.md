@@ -51,11 +51,11 @@ devtools::test(filter = "^(AnalysisSet|metadata)$")      # several files (regex 
 
 `devtools::test_file()` is defunct in devtools \>= 2.5; use
 `test(filter =)`.
-[`covr::file_coverage()`](http://covr.r-lib.org/reference/file_coverage.md)
+[`covr::file_coverage()`](https://covr.r-lib.org/reference/file_coverage.html)
 gives meaningless all-zero results here because the tests call
 `siera:::` internals, so measure with
 `covr::package_coverage(type = "none", code = "testthat::test_dir(..., filter = ..., load_package = 'installed')")` +
-[`covr::zero_coverage()`](http://covr.r-lib.org/reference/zero_coverage.md).
+[`covr::zero_coverage()`](https://covr.r-lib.org/reference/zero_coverage.html).
 
 **Before every PR**: run `document()`, `load_all()`, and
 `check(vignettes = FALSE)` — all must pass with 0 errors, 0 warnings.
@@ -73,10 +73,10 @@ error/guard branches
 `expect_error`), and each arm of `if`/`switch`/`case_when`. Remove
 dead/untestable code rather than shipping it uncovered. Verify locally
 when unsure with
-[`covr::file_coverage()`](http://covr.r-lib.org/reference/file_coverage.md)
+[`covr::file_coverage()`](https://covr.r-lib.org/reference/file_coverage.html)
 (a few files) or
-[`covr::package_coverage()`](http://covr.r-lib.org/reference/package_coverage.md) +
-[`covr::zero_coverage()`](http://covr.r-lib.org/reference/zero_coverage.md).
+[`covr::package_coverage()`](https://covr.r-lib.org/reference/package_coverage.html) +
+[`covr::zero_coverage()`](https://covr.r-lib.org/reference/zero_coverage.html).
 (gh CLI is unavailable; if you do need to read codecov status, use the
 GitHub REST check-runs endpoint and the Codecov PR comment.)
 
@@ -89,6 +89,7 @@ GitHub REST check-runs endpoint and the Codecov PR comment.)
 | `R/ars_xlsx_to_json.R` | [`ars_xlsx_to_json()`](https://clymbclinical.github.io/siera/reference/ars_xlsx_to_json.md) — faithful ARS Excel-to-JSON converter (R port of CDISC `excel2ars.py`); deprecated (#179), its `.x2a_build()` also backs the deprecated xlsx input path |
 | `R/AnalysisSet.R` | Generates analysis set (population) filter code |
 | `R/DataSubsets.R` | Generates data subset filter code |
+| `R/DerivedGrouping.R` | Pre-defined groupings as ARS-ordered factors (#203): eligibility plan + the `df2_<id>` rewrite block |
 | `R/AnalysisMethods.R` | Resolves method code templates and valueSource parameters |
 | `R/ars_stamp.R` | Exported [`ars_stamp()`](https://clymbclinical.github.io/siera/reference/ars_stamp.md) / [`ars_grouping()`](https://clymbclinical.github.io/siera/reference/ars_grouping.md) — the ID-linking step that wrapped-style generated scripts call (#206) |
 | `R/loadADaM.R` | Generates ADaM dataset loading code (CSV via [`readr::read_csv()`](https://readr.tidyverse.org/reference/read_delim.html), XPT via [`haven::read_xpt()`](https://haven.tidyverse.org/reference/read_xpt.html), or Dataset-JSON via [`datasetjson::read_dataset_json()`](https://atorus-research.github.io/datasetjson/reference/read_dataset_json.html), chosen per dataset by file extension) |
@@ -313,6 +314,119 @@ GitHub REST check-runs endpoint and the Codecov PR comment.)
     (`set_datasets`) is on ADSL, else the first analysis’s dataset; if
     that non-ADSL dataset must then be merged onto others, a `cli_warn`
     (“none of its analyses is on ADSL”) flags it.
+- **Pre-defined groupings as ARS-ordered factors (#203, default
+  `readARS(predefined_zero_fill = TRUE)`, one-release opt-out)** — for
+  `dataDriven: false` groupings the ARS determines the ARD row set.
+  Right after the data-subset code, `.generate_derived_grouping_code()`
+  (`R/DerivedGrouping.R`) rewrites each eligible grouping variable **in
+  place** on `df2_<id>`:
+  `VAR = factor(case_when(<conditions>), levels = c(<declared, ARS order>))`
+  then `filter(!is.na(VAR))`. {cards} completes unobserved factor levels
+  in `by=`/`variables=` (NOT `strata=` — known gap), giving zero rows.
+  It reuses `.ag_group_conditions(level_fun = .derived_group_level)`.
+  **Level = the condition value of a single-value EQ group** (so
+  treatment `group1_level` stays `Placebo`, not the display name
+  `"Placebo \n(N=XX)\nn (%)"`); **an IN group collapses to its group
+  name**. The rewrite is in place, not to a new `_grp` column, on
+  purpose: the denominator analysis’ `df2_<DEN>` and `df_poptot` keep
+  joining on the same column names. Eligibility
+  (`.derived_grouping_plan()`): active grouping (`k <= num_grp`),
+  pre-defined with groups, template uses a generic token
+  (`by_vars/strata_vars/by_listc/by_list/distinct_list/by_stmt`),
+  template NOT population-based (`df_poptot`), template not already
+  using `AG_var<k>_group_*`, grouping variable neither in the analysis’
+  own data-subset conditions (`.data_subset_variables()`) nor in its
+  analysis set’s condition (`.analysis_set_variables()`; a population
+  restricted on the grouping variable, e.g. “treated subjects”, excludes
+  groups on purpose and must not get them back as zero rows). Blocked
+  groupings (any group not EQ/IN, a condition on another variable,
+  duplicate levels, or **overlapping value sets** — a `Total` group
+  defined as `IN` over the arms passes the comparator and level checks
+  but a first-match `case_when` would leave it at zero, so
+  `.derived_grouping_blocker()` rejects any value shared by two groups)
+  come back in `attr(, "blocked")` and are warned **once per grouping
+  per readARS() call** (`.warn_blocked_groupings()`); fixtures trigger
+  it a lot (overlapping `Overall`/`Total` `NE ''` arm groups in
+  exampleARS_1/2/7, TRTDURM `GT`/`LE` bands, AGEGR1N groupings
+  conditioned on AGEGR1). Stamping: `stamp_derived` is threaded to both
+  generators → `.grouping_stamp_spec(derived = TRUE)` maps the factor
+  levels to group ids. **Factor-code gotcha fixed here:** cards returns
+  `group[n]_level` as a list of factors and
+  [`as.character()`](https://rdrr.io/r/base/character.html) on that list
+  gives the integer codes; this only “worked” because `TRT01AN` 1/2/3
+  equal their codes. Fixes: `.level_labels()` in
+  [`ars_stamp()`](https://clymbclinical.github.io/siera/reference/ars_stamp.md),
+  and `code_listcoerce` before `code_groupid` in the expanded style.
+  **Fixture/data mismatches surface as stubs:** exampleARS_4 declares
+  ASEX `Male/Female` (data `F/M`) and exampleARS_2 declares paediatric
+  age bands, so every record is undeclared → empty df2 → empty-data
+  stub; those value tests pass `predefined_zero_fill = FALSE`.
+  **Templates must keep the factor:** every eTFL `n (%)` template
+  (`Mth_03`/`03a`/`03b`) originally ran
+  `across(everything(), as.character)` on its input (and on the
+  `count()`ed denominator), which silently turned the factor back into
+  text, so those tables got no zero rows and no ARS order (an earlier
+  version of this note wrongly said eTFL rows were unchanged “because
+  all arms are observed”). The coercions were removed from the 9
+  `testdata/etfl/metadata/*-siera.json` files (raw-text edit, one line
+  per method); t06 An_31/35/37/45, t07 An_73-76, t09 An_66/68 and t12
+  An_59/61 now match the reference row-for-row, asserted by
+  `.expect_npct_rows_match()` (helper-etfl.R) - `.cmp_n_pct()`
+  inner-joins and never noticed missing rows. **Empty subsets zero-fill
+  too (always_compute):** an analysis with any derived grouping drops
+  the empty-data guard:
+  `.generate_analysis_method_section(always_compute = any(derived))`
+  wraps the template as
+  `df3 <- NULL; df3 <- tryCatch({<template>; df3}, error = function(e) { if (nrow(df2) != 0) stop(e); NULL }); if (nrow(df2) == 0 && NROW(df3) == 0) df3 <- NULL` -
+  so an empty subset yields declared zero rows, a template that cannot
+  compute on 0 rows (or returns none, e.g. the eTFL templates’ own
+  tryCatch) falls back to the stub, and errors WITH data still
+  propagate. The swallowed error is re-signalled as a base
+  [`warning()`](https://rdrr.io/r/base/warning.html) naming the
+  analysis, method and
+  [`conditionMessage()`](https://rdrr.io/r/base/conditions.html), so a
+  defective template (missing package, typo, unresolved
+  `df2_denomanaidhere`) cannot pass silently as a stub; tests that
+  source generated scripts already
+  [`suppressWarnings()`](https://rdrr.io/r/base/warning.html). The
+  message is the same whether the template genuinely cannot run on 0
+  rows or is broken — the
+  [`conditionMessage()`](https://rdrr.io/r/base/conditions.html) is what
+  tells them apart — so the bundled exampleARS\_\* fixtures (character
+  `dummy`, empty subsets from their fixture/data mismatches) now warn
+  once per empty analysis when sourced; an exampleARS run with every
+  analysis stubbed is exactly the situation that should be loud. The
+  blocker also rejects a group with no condition value (the resolver
+  would skip it), so plan and resolver agree. The generated factor block
+  records `nrec_<id> <- nrow(df2_<id>)` before the rewrite and warns
+  (base [`warning()`](https://rdrr.io/r/base/warning.html), naming the
+  analysis and groupings) when a NON-empty subset is left with 0
+  records: dropping some records is expected (values outside the
+  declared groups), dropping all of them means the declared values do
+  not match the data (exampleARS_4’s `Male`/`Female` vs `F`/`M`, \#239)
+  and the zero rows that follow would otherwise be silent.
+  `.group_value_condition()` treats the literal string `"NA"` (a blank
+  xlsx cell) as a blank, like
+  [`.generate_data_subset_condition()`](https://clymbclinical.github.io/siera/reference/dot-generate_data_subset_condition.md)
+  does. Expanded style stamps ids with `if (!is.null(df3))` and the
+  group stamp with `if ('group1_level' %in% names(df3))`
+  (`.generate_groupid_code(always_compute =)`). Population-based
+  templates are unaffected (already unguarded; `always_compute` is
+  forced FALSE for them). **Gotcha:** `dummy`-pattern templates fail
+  inside cards on 0 rows with “Column "dummy" is all missing and cannot
+  be tabulated” (only factor/logical columns may be all-missing), so the
+  counting column must be `dummy = factor('dummyvar')` - done in library
+  `02_categorical_summary` (+ METHODS.md/method-library.json
+  regenerated, demo re-synced via its data-raw script, a one-line diff)
+  and in the eTFL `Mth_00_1`/`Mth_03`/`Mth_03b` metadata. The bundled
+  exampleARS\_\* fixtures keep the character dummy (unchanged: they stub
+  on empty subsets, as before). Result: t06 An_33/39/41/43, t07 An_77
+  and ex-t05 An_28_5 (empty subsets) now match the reference zero rows
+  too; the demo AE output grows 31 -\> 51 rows. Tests:
+  `test-derived-grouping.R` (plan/blocker/codegen units + an end-to-end
+  run on a jsonlite-modified exampleARS_4 with an absent group, an IN
+  sex group and an IN treatment group, compared across both code
+  styles).
 - **Empty-data guard** — generated method code is wrapped in
   `if(nrow(df2_<analysisid>) != 0){ ... } else { df3_<analysisid> = data.frame(AnalysisId, MethodId, OutputId) }`
   (see
@@ -644,7 +758,7 @@ runtime.
 |----|----|
 | [admiral](https://pharmaverse.github.io/admiral/) | ADaM dataset creation (upstream of siera) |
 | [cards](https://github.com/pharmaverse/cards) | ARD computation (`ard_tabulate()`, `ard_summary()`, etc.) |
-| [cardx](https://github.com/insightsengineering/cardx) | Extended ARD statistics (models, tests) |
+| [cardx](https://github.com/pharmaverse/cardx) | Extended ARD statistics (models, tests) |
 | [gtsummary](https://github.com/ddsjoberg/gtsummary) | TFL rendering from ARDs |
 | [admiraldev](https://pharmaverse.github.io/admiraldev/) | Development utilities for pharmaverse packages |
 
@@ -1047,9 +1161,21 @@ after the templates are updated, then
     group at all. The new method aggregates **per group condition**
     instead: **`AG_var2_group_conditions`** resolves to a
     [`dplyr::case_when()`](https://dplyr.tidyverse.org/reference/case-and-replace-when.html)
-    body mapping data values onto the defined groups (built by reusing
+    body mapping data values onto the defined groups (built by
+    `.group_value_condition()` in `R/readARS.R`: `==` for EQ, `%in%` for
+    IN, blank EQ = missing-value test; a value that is the canonical
+    text of a number (`'3'`) is written as that number (matches numeric
+    and, by R’s coercion, character data); a non-canonical numeric text
+    (`'01'`, `'1.10'`) is written as BOTH its text and its number,
+    `VAR %in% c('01', 1)`, so it matches a character `'01'` and a
+    numeric `1`; other values are quoted and a mixed `IN` list keeps
+    every member — unlike
     [`.generate_data_subset_condition()`](https://clymbclinical.github.io/siera/reference/dot-generate_data_subset_condition.md),
-    so comparator handling is shared) and **`AG_var2_group_levels`** to
+    which turns `'01'` into `1` and silently drops the non-numeric
+    members of a mixed `IN` list; with \#203’s `filter(!is.na(VAR))`
+    that would delete every record of a character-coded grouping
+    variable. The data-subset helper was deliberately left alone: its
+    semantics are a separate decision) and **`AG_var2_group_levels`** to
     the same levels as factor levels — handing those to
     `cards::ard_tabulate(by = arm, variables = <cat>, denominator = <count>)`
     makes cards zero-fill **both** dimensions (verified: an entirely
@@ -1084,9 +1210,12 @@ after the templates are updated, then
     `group2_groupingId`/`group2_groupId`, which `Mth_03a` did not.
     **Gotcha:** cards returns the levels as list-columns of **factors**,
     and `as.character(list(factor))` yields the integer CODE — the
-    template must flatten `_level` columns to labels itself (siera’s own
-    `code_listcoerce` runs AFTER `code_groupid`, too late). Values
-    asserted against an independent distinct-subject recomputation
+    template must flatten `_level` columns to labels itself. (Since
+    \#203 siera’s own stamp also compares labels:
+    [`ars_stamp()`](https://clymbclinical.github.io/siera/reference/ars_stamp.md)
+    flattens via `.level_labels()`, and the expanded style runs
+    `code_listcoerce` BEFORE `code_groupid`.) Values asserted against an
+    independent distinct-subject recomputation
     (`.etfl_predefined_npct_truth()`/`.cmp_predefined_npct()`): 45/36,
     46/38, 23/23 over denominators 84/84/86 — the t06 reference matches
     on row set (24 rows) but its counts are the same

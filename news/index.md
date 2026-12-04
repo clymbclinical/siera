@@ -4,6 +4,87 @@
 
 CRAN release: 2026-06-17
 
+- Fixed generated scripts failing with `object 'df2_' not found` when a
+  percentage method’s denominator analysis is not part of the reporting
+  event. TFL Designer exports an empty `analysisId` for the DENOMINATOR
+  reference, and an `operationId` of `<'Total N' information missing>`,
+  when the Total N analysis was not drawn, and
+  [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
+  substituted that empty id into the template’s `df2_denomanaidhere`.
+  [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
+  now recognises a denominator reference that names no analysis of the
+  reporting event (empty, or an id no analysis carries) and stands in
+  the analysis-set population as the denominator: the generated script
+  defines `df2_<analysis>_denom` from the analysis’ subject-level
+  population frame, carrying the first grouping as the numerator carries
+  it (the ARS-ordered factor of
+  [\#203](https://github.com/clymbclinical/siera/issues/203) when the
+  numerator derives it), and the percentage template divides by that
+  frame. The percentages equal those a Total N analysis over the same
+  population would give. The substitution is reported as a warning per
+  analysis at generation time, with the fix to make in the ARS.
+
+- Changed generated scripts so that, for **pre-defined**
+  (`dataDriven: false`) groupings, the ARS rather than the data decides
+  which rows the ARD contains. Before a method runs, the script now
+  turns each such grouping variable into a factor of the groups the ARS
+  declares, in the declared order. Every declared group gets a row, with
+  a zero count when no record falls in it. Values that match no declared
+  group are left out, and rows follow the ARS group `order` instead of
+  alphabetical data order: the bundled demo now lists Placebo,
+  Xanomeline Low Dose, Xanomeline High Dose. A group defined by a
+  multi-value `IN` condition becomes one row, labelled with its ARS
+  group name. This applies to any method template that reaches a
+  grouping through the generic grouping valueSources (`by_vars`,
+  `strata_vars`, `by_listc`, `by_list`, `distinct_list`, `by_stmt`), so
+  a declared shell row is populated whichever method the ARS references.
+  Groupings that a template already handles per declared group
+  ([\#187](https://github.com/clymbclinical/siera/issues/187)),
+  population-based templates such as risk differences, and groupings the
+  analysis’s own data subset or analysis set filters on (for instance a
+  “treated subjects” population) are left alone, because that slice
+  excludes groups on purpose. A pre-defined grouping whose groups are
+  not all `EQ`/`IN` conditions on the grouping variable, or whose groups
+  overlap, keeps its observed values, with one warning per grouping.
+  Examples are a “Total” group defined as `NE ''` or as `IN` over all
+  the arms, and range conditions such as treatment-duration bands;
+  zero-fill for range and `compoundExpression` groups, and for groupings
+  a template passes to `strata=`, are known gaps. Statistics of an empty
+  group stay missing; they are never filled with zeros. Zero rows need
+  the method template to keep the grouping columns as they arrive: a
+  template that converts them to character loses the zero rows and the
+  declared order. An analysis with such a grouping now runs its method
+  even when its data subset is empty, so every declared group reads
+  `0 (0.0)` instead of the analysis reporting one row without
+  statistics; if the method cannot compute on zero rows, the analysis
+  falls back to that row and the script warns with the analysis id,
+  method id and error, so a broken template does not pass unnoticed.
+  Group condition values match the data whether the ADaM variable is
+  numeric or character: a value such as `"01"` matches both the text
+  `01` and the number 1, and a mixed `IN` list keeps every member. If
+  the declared groups match no record of a non-empty data subset at all
+  (declared `Male`/`Female` against data coded `M`/`F`), the script
+  warns rather than reporting zeros for every group. The library
+  template `categorical_summary` (and the demo’s adverse-event method
+  that uses it) now makes its counting column a factor so it can compute
+  on zero rows. In the demo, the adverse-event output gains zero rows
+  for its empty analyses (31 to 51 rows).
+  `readARS(predefined_zero_fill = FALSE)` restores the previous
+  behaviour for one release. This also closes the pre-defined half of
+  [\#100](https://github.com/clymbclinical/siera/issues/100) for code
+  templates
+  ([\#203](https://github.com/clymbclinical/siera/issues/203)).
+
+- Fixed group ids missing from ARD rows whose `group[n]_level` comes
+  from a factor. [cards](https://github.com/pharmaverse/cards) returns
+  the levels as a list of factors, and the group-id lookup compared
+  their integer codes (`"1"`, `"2"`, …) instead of their labels, so a
+  pre-defined group matched only when its value happened to equal its
+  position. Both
+  [`ars_stamp()`](https://clymbclinical.github.io/siera/reference/ars_stamp.md)
+  and the expanded code style now compare labels
+  ([\#203](https://github.com/clymbclinical/siera/issues/203)).
+
 - Fixed analyses using the wrong population.
   [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
   used to apply only the first analysis’s analysis set to a whole
@@ -25,6 +106,7 @@ CRAN release: 2026-06-17
   `df_poptot`, such as risk differences, use their own analysis’s
   population
   ([\#197](https://github.com/clymbclinical/siera/issues/197)).
+
 - Fixed
   [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
   aborting with “object ‘condition_dataset’ not found” when an analysis
@@ -36,6 +118,7 @@ CRAN release: 2026-06-17
   population. Analysis sets defined by a `compoundExpression` are still
   not supported and keep their existing warning
   ([\#200](https://github.com/clymbclinical/siera/issues/200)).
+
 - Added CDISC Dataset-JSON (v1.1) export of generated ARDs.
   `readARS(..., output_format = "datasetjson")` appends a section to
   each generated `ARD_<OutputId>.R` script that, when the script runs,
@@ -53,6 +136,7 @@ CRAN release: 2026-06-17
   ([\#165](https://github.com/clymbclinical/siera/issues/165)). A new
   vignette, “Exporting ARDs as Dataset-JSON”, walks through the feature
   ([\#164](https://github.com/clymbclinical/siera/issues/164)).
+
 - Added formatted results to generated ARDs. Each ARD row now carries
   `res` (the raw statistic flattened to numeric), `pattern` (the ARS
   `resultPattern` for the row’s operation) and `disp` (the printable,
@@ -68,6 +152,7 @@ CRAN release: 2026-06-17
   which previously surfaced as unprintable values, are dropped from the
   final ARD
   ([\#167](https://github.com/clymbclinical/siera/issues/167)).
+
 - Added support for resolving a method’s code template from an
   **external reference** instead of inline ARS metadata. When a method’s
   `codeTemplate` carries a `documentRef` (rather than inline `code`),
@@ -87,11 +172,13 @@ CRAN release: 2026-06-17
   inputs are supported with parity (via the XLSX `ReferenceDocuments`
   and `AnalysisMethodDocumentRefs` sheets)
   ([\#175](https://github.com/clymbclinical/siera/issues/175)).
+
 - Added
   [`method_library()`](https://clymbclinical.github.io/siera/reference/method_library.md),
   an exported accessor that lists the bundled analysis-method templates
   and resolves a method’s files on disk (parallel to
   [`ARS_example()`](https://clymbclinical.github.io/siera/reference/ARS_example.md)).
+
 - Added a plain-text, testable analysis-method template library under
   `inst/method-library/` (one `method.json` + `template.R` per method,
   plus a reconciled `constructs.json` valueSource registry and a
@@ -107,14 +194,16 @@ CRAN release: 2026-06-17
   `inst/extdata/R_siera_codes.xlsx` and `cards_constructs.xlsx` are left
   untouched
   ([\#173](https://github.com/clymbclinical/siera/issues/173)).
+
 - Added support for per-category risk differences. A new method template
   computes one risk difference and 95% confidence interval for each
   data-driven inner category (e.g. one per preferred term or system
   organ class) by looping over the second grouping and calling
-  [`cardx::ard_stats_prop_test()`](https://rdrr.io/pkg/cardx/man/ard_stats_prop_test.html)
+  [`cardx::ard_stats_prop_test()`](https://pharmaverse.github.io/cardx/reference/ard_stats_prop_test.html)
   within each, instead of collapsing the analysis to a single overall
   risk difference
   ([\#157](https://github.com/clymbclinical/siera/issues/157)).
+
 - Added per-category risk differences for **pre-defined**
   (non-data-driven) inner groupings. A new method template,
   `risk_difference_per_predefined_group`, honours the groups declared in
@@ -133,6 +222,7 @@ CRAN release: 2026-06-17
   only the first adverse-event record per subject rather than from all
   qualifying events, so they are not used as the value oracle
   ([\#171](https://github.com/clymbclinical/siera/issues/171)).
+
 - Added categorical `n (%)` summaries that aggregate per **pre-defined**
   group condition. A new method template,
   `categorical_summary_per_predefined_group`, reports the groups an ARS
@@ -155,6 +245,7 @@ CRAN release: 2026-06-17
   ([\#187](https://github.com/clymbclinical/siera/issues/187), and the
   pre-defined half of
   [\#100](https://github.com/clymbclinical/siera/issues/100)).
+
 - Added a chi-square test over **pre-defined** group conditions. A new
   method template, `chisq_per_predefined_group`, compares treatment arms
   over the groups an ARS `analysisGrouping` defines rather than over the
@@ -168,13 +259,14 @@ CRAN release: 2026-06-17
   valueSource; for groupings whose groups are one-to-one with data
   values it equals `chisq`
   ([\#215](https://github.com/clymbclinical/siera/issues/215)).
+
 - Added per-(category x category) risk differences for analyses with two
   data-driven inner groupings, such as one risk difference per system
   organ class and preferred term combination. A new method template,
   `risk_difference_per_group_pair`, loops the distinct combinations of
   the second and third grouping variables observed in the analysis
   subset, computes each risk difference with
-  [`cardx::ard_stats_prop_test()`](https://rdrr.io/pkg/cardx/man/ard_stats_prop_test.html),
+  [`cardx::ard_stats_prop_test()`](https://pharmaverse.github.io/cardx/reference/ard_stats_prop_test.html),
   and stamps both category levels onto the ARD rows. It reuses the
   existing `AG_var3` valueSource, so no change to
   [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
@@ -183,6 +275,7 @@ CRAN release: 2026-06-17
   [`stats::prop.test()`](https://rdrr.io/r/stats/prop.test.html)
   recomputation over every observed combination
   ([\#172](https://github.com/clymbclinical/siera/issues/172)).
+
 - Fixed data subsets whose single top-level condition is a multi-value
   `IN` or `NOTIN` silently filtering on the wrong values when read from
   JSON. The value list was collapsed into one string, so an `IN` subset
@@ -192,6 +285,7 @@ CRAN release: 2026-06-17
   subject with any AE). The JSON path now matches the XLSX path, which
   was unaffected
   ([\#211](https://github.com/clymbclinical/siera/issues/211)).
+
 - Fixed multi-value `IN` and `NOTIN` conditions read from **xlsx** ARS
   files silently dropping records. A cell such as `POSSIBLE | PROBABLE`
   (the `" | "` separator used by TFL Designer and CDISC’s
@@ -202,6 +296,7 @@ CRAN release: 2026-06-17
   treatment-emergent adverse event were counted as 23/50/49 instead of
   43/70/72. Each value is now trimmed; JSON input was not affected
   ([\#213](https://github.com/clymbclinical/siera/issues/213)).
+
 - Fixed
   [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
   aborting on **xlsx** ARS files whose methods carry documentation
@@ -213,6 +308,7 @@ CRAN release: 2026-06-17
   came first. Rows with `referenceType` `Documentation` are now ignored
   by code generation
   ([\#214](https://github.com/clymbclinical/siera/issues/214)).
+
 - Fixed
   [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
   failing on ARS JSON that writes some condition values as a single
@@ -221,6 +317,7 @@ CRAN release: 2026-06-17
   the data subsets aborted; both forms are now read, whichever tool
   wrote the file
   ([\#217](https://github.com/clymbclinical/siera/issues/217)).
+
 - Fixed
   [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
   aborting on ARS JSON that writes an empty array for an operation’s
@@ -228,6 +325,7 @@ CRAN release: 2026-06-17
   `referencedAnalysisOperations`. Both are valid ARS, and `[]` is now
   read as “no relationships”, exactly like an absent field
   ([\#230](https://github.com/clymbclinical/siera/issues/230)).
+
 - Changed the bundled demo reporting event
   `Common_Safety_Displays_cards.json` (used by the README, the vignettes
   and `ARD_script_example("ARD_Out14-1-1.R")`) so its demographics
@@ -244,12 +342,14 @@ CRAN release: 2026-06-17
   previously 0.1439 over the three categories). The deprecated xlsx twin
   is unchanged
   ([\#216](https://github.com/clymbclinical/siera/issues/216)).
+
 - Changed the categorical n (%) template (`categorical_summary` in the
   method library, and the demo reporting event’s adverse-event analyses)
   so its result rows carry the ARS analysis variable in `variable`
   (e.g. `USUBJID`, with `variable_level` NA) instead of the internal
   counting column `dummy` / `dummyvar`. Statistic values are unchanged
   ([\#231](https://github.com/clymbclinical/siera/issues/231)).
+
 - Changed the level of a pre-defined group in the per-group-condition
   templates (`categorical_summary_per_predefined_group`, its overall
   variant and `chisq_per_predefined_group`) from the group’s first
@@ -261,12 +361,14 @@ CRAN release: 2026-06-17
   write such names as portable string literals, with line breaks and
   non-ASCII characters escaped
   ([\#232](https://github.com/clymbclinical/siera/issues/232)).
+
 - Fixed zero-event risk-difference analyses returning `NA` instead of
   `0`. Methods that compute over the full population (templates
   referencing `df_poptot`, e.g. risk differences) now bypass the
   empty-data subset guard, so an analysis with no events emits the
   conventional risk difference of `0` with a `[0, 0]` confidence
   interval ([\#156](https://github.com/clymbclinical/siera/issues/156)).
+
 - Accepted SAS transport (`.xpt`) ADaM datasets in addition to CSV.
   [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
   chooses the reader for each ADaM dataset from its file extension
@@ -277,25 +379,33 @@ CRAN release: 2026-06-17
   with no new argument; the file lookup is case-insensitive so
   lower-case submission file names (e.g. `adsl.xpt`) match upper-case
   ARS dataset names. Reading `.xpt` requires the `haven` package.
+
 - Fixed
   [`readARS()`](https://clymbclinical.github.io/siera/reference/readARS.md)
   crash when ARS metadata contains no `referencedAnalysisOperations`
   (continuous-only tables such as shift tables) by ensuring accumulator
   frames are initialised with their merge key columns.
+
 - Normalised Windows backslashes in ADaM file paths to forward slashes
   so generated scripts run correctly on both Windows and Unix systems.
+
 - Added CDISC ARD-compliant column stamping: generated scripts now write
   `group[n]_groupingId`, `group[n]_groupId` (for pre-defined groups) and
   `group[n]_groupValue` (for data-driven groupings) onto each ARD row.
+
 - Supported arbitrarily deep nesting in `mainListOfContents` via a
   recursive LOPA extraction helper, removing the previous three-level
   hard limit.
+
 - Expanded support for multi-value ARS group conditions (`IN`/`NOTIN`)
   by unnesting `condition.value` list columns in the JSON parser.
+
 - Coerced `*_level` columns to character on each individual ARD frame
   before `bind_rows`, preventing type conflicts between continuous and
   categorical analyses.
+
 - Allowed more than three grouping factors per analysis.
+
 - Updated bundled `cards_constructs.xlsx` example file and extended test
   coverage across metadata parsing, ADaM loading, and ARD script
   generation.

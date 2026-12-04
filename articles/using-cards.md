@@ -109,6 +109,19 @@ stamp those columns itself. See the [ARD program
 structure](https://clymbclinical.github.io/siera/articles/ARD_script_structure.md)
 vignette.
 
+One rule to keep in mind when you write a template: leave the grouping
+columns of `df2_analysisidhere` as they are. For a pre-defined grouping
+(such as the treatment arms), *siera* has already turned the grouping
+variable into a factor of the groups the ARS declares, and that factor
+is what lets `cards` report an arm or category with no records as
+`0 (0.0)`, in the order the ARS gives. A step such as
+`dplyr::mutate(dplyr::across(everything(), as.character))` converts the
+factor back to plain text, so those zero rows disappear and the rows
+fall back to alphabetical order. See the [Concepts and
+conventions](https://clymbclinical.github.io/siera/articles/concepts.md)
+vignette for how pre-defined and data-driven groupings decide which rows
+exist.
+
 The authoritative, tested reference for these constructs — together with
 a catalog of ready-to-use analysis-method templates that use them —
 ships with the package as a plain-text **method-template library**. Each
