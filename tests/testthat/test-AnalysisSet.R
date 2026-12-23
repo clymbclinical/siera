@@ -438,3 +438,103 @@ test_that("readARS() runs an ARS whose analysis sets have no condition (#200)", 
   adsl <- utils::read.csv(file.path(adam_dir, "ADSL.csv"))
   expect_equal(sum(big_n), nrow(adsl))
 })
+
+test_that("IN and NOTIN analysis set conditions use the full value vector (#246)", {
+  analyses <- tibble::tibble(id = "AN1", dataset = "ADSL", analysisSetId = "AS1")
+  gen <- function(variable, comparator, value) {
+    sets <- tibble::tibble(
+      id = "AS1",
+      condition_dataset = "ADSL",
+      condition_variable = variable,
+      condition_comparator = comparator,
+      condition_value = list(value),
+      name = "Set 1"
+    )
+    pop_code(anas_for("AN1"), analyses, sets)$code
+  }
+
+  expect_match(gen("TRT01AN", "IN", c("1", "2")), "TRT01AN %in% c(1, 2)", fixed = TRUE)
+  expect_match(gen("TRT01AN", "NOTIN", c("1", "2")), "!(TRT01AN %in% c(1, 2))", fixed = TRUE)
+  expect_match(
+    gen("TRT01A", "IN", c(" Placebo ", "Xanomeline Low Dose")),
+    "TRT01A %in% c('Placebo', 'Xanomeline Low Dose')",
+    fixed = TRUE
+  )
+  expect_match(
+    gen("ARM", "NOTIN", c("Screen Failure", "Not Assigned")),
+    "!(ARM %in% c('Screen Failure', 'Not Assigned'))",
+    fixed = TRUE
+  )
+  expect_match(gen("TRT01AN", "IN", "1"), "TRT01AN %in% c(1)", fixed = TRUE)
+  expect_match(gen("TRT01A", "NOTIN", "Placebo"), "!(TRT01A %in% c('Placebo'))", fixed = TRUE)
+  expect_match(gen("TRT01AN", "IN", NULL), "TRT01AN %in% c('')", fixed = TRUE)
+  expect_match(gen("TRT01AN", "NOTIN", character(0)), "!(TRT01AN %in% c(''))", fixed = TRUE)
+  expect_match(gen("TRT01AN", "IN", NA_character_), "TRT01AN %in% c('')", fixed = TRUE)
+})
+
+test_that("readARS() generates valid IN and NOTIN population filters from JSON (#246)", {
+  base_src <- jsonlite::fromJSON(
+    ARS_example("Common_Safety_Displays_cards.json"),
+    simplifyVector = FALSE
+  )
+  adam_dir <- system.file("extdata", package = "siera")
+  adsl <- utils::read.csv(file.path(adam_dir, "ADSL.csv"))
+
+  src_in <- base_src
+  src_in$analysisSets[[2]]$condition <- list(
+    dataset = "ADSL",
+    variable = "TRT01AN",
+    comparator = "IN",
+    value = list("1", "2")
+  )
+  ars_in <- withr::local_tempfile(fileext = ".json")
+  jsonlite::write_json(src_in, ars_in, auto_unbox = TRUE, null = "null")
+
+  out_in <- withr::local_tempdir()
+  expect_no_warning(
+    readARS(ars_in, out_in, adam_dir, spec_output = "Out14-1-1")
+  )
+  script_in <- file.path(out_in, "ARD_Out14-1-1.R")
+  code_in <- paste(readLines(script_in), collapse = "\n")
+  expect_match(code_in, "dplyr::filter(ADSL,\n            TRT01AN %in% c(1, 2))", fixed = TRUE)
+  expect_no_error(parse(file = script_in))
+
+  src_notin <- base_src
+  src_notin$analysisSets[[2]]$condition <- list(
+    dataset = "ADSL",
+    variable = "TRT01A",
+    comparator = "NOTIN",
+    value = list("Placebo", "Xanomeline High Dose")
+  )
+  ars_notin <- withr::local_tempfile(fileext = ".json")
+  jsonlite::write_json(src_notin, ars_notin, auto_unbox = TRUE, null = "null")
+
+  out_notin <- withr::local_tempdir()
+  expect_no_warning(
+    readARS(ars_notin, out_notin, adam_dir, spec_output = "Out14-3-1-1")
+  )
+  script_notin <- file.path(out_notin, "ARD_Out14-3-1-1.R")
+  code_notin <- paste(readLines(script_notin), collapse = "\n")
+  expect_match(
+    code_notin,
+    "dplyr::filter(ADSL,\n            !(TRT01A %in% c('Placebo', 'Xanomeline High Dose')))",
+    fixed = TRUE
+  )
+  expect_no_error(parse(file = script_notin))
+
+  # Evaluate the generated population filter expressions against ADSL directly.
+  adae <- utils::read.csv(file.path(adam_dir, "ADAE.csv"))
+  eval_df_pop <- function(path) {
+    exprs <- as.list(parse(file = path))
+    pop_exprs <- Filter(function(e) {
+      grepl("^(overlap|overlapfin|df_pop) <-", paste(deparse(e), collapse = " "))
+    }, exprs)
+    env <- new.env(parent = globalenv())
+    env$ADSL <- adsl
+    env$ADAE <- adae
+    for (e in pop_exprs) eval(e, envir = env)
+    env$df_pop
+  }
+  expect_equal(sort(unique(eval_df_pop(script_in)$TRT01AN)), c(1, 2))
+  expect_equal(unique(eval_df_pop(script_notin)$TRT01A), "Xanomeline Low Dose")
+})

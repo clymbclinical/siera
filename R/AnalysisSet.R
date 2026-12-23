@@ -258,10 +258,7 @@
   cond_oper <- set_field("condition_comparator")
   set_name <- set_field("name")
 
-  cond_val <- unlist(temp_AnSet[["condition_value"]])
-  # unlist() of a list-column containing NULL returns NULL (not character(0));
-  # normalise to NA early so the checks below see a length-one value.
-  cond_val <- if (is.null(cond_val) || length(cond_val) == 0) NA_character_ else cond_val[1]
+  cond_vals <- unlist(temp_AnSet[["condition_value"]])
 
   required_components <- c(
     `condition dataset` = cond_adam,
@@ -292,6 +289,24 @@
     )
     return(fallback)
   }
+
+  if (cond_oper %in% c("IN", "NOTIN")) {
+    cond_vals <- if (is.null(cond_vals) || length(cond_vals) == 0) {
+      character()
+    } else {
+      stringr::str_trim(as.character(cond_vals))
+    }
+    cond_vals <- cond_vals[!is.na(cond_vals)]
+    return(list(
+      dataset = cond_adam,
+      filter = .generate_data_subset_condition(cond_var, cond_oper, cond_vals),
+      name = set_name
+    ))
+  }
+
+  # unlist() of a list-column containing NULL returns NULL (not character(0));
+  # normalise to NA early so the single-value checks below see a length-one value.
+  cond_val <- if (is.null(cond_vals) || length(cond_vals) == 0) NA_character_ else cond_vals[1]
 
   # Translate the ARS comparator codes to R operators for evaluation in the
   # generated script.
